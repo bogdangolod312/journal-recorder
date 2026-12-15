@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2B1FA8">
+<title>Journal</title>
+<style>
+:root{--bg:#2B1FA8;--well:#211885;--ink:#fff;--gray:#ffffffb3;--acc:#7DF5D5;--rec:#ff5a3c}
+@media (prefers-color-scheme:dark){:root{--bg:#1D1570;--well:#150F55}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 ui-rounded,-apple-system,system-ui,sans-serif;display:flex;flex-direction:column;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:baseline}
+h1{margin:0;font-size:34px}
+#date{color:var(--gray);font-size:15px}
+button{font:inherit;border:0;cursor:pointer;color:inherit}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+#rec{width:min(62vw,260px);aspect-ratio:1;border-radius:50%;background:var(--acc);display:grid;place-items:center;transition:transform .15s,background .2s}
+#rec:active{transform:scale(.96)}
+#rec svg{width:42%;fill:var(--well)}
+#rec.on{background:var(--rec);animation:pulse 1.4s ease-in-out infinite}
+#rec.on svg{fill:#fff}
+#rec:disabled{opacity:.5}
+@keyframes pulse{50%{box-shadow:0 0 0 22px #ff5a3c33}}
+#clock{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;min-height:42px}
+#msg{color:var(--gray);text-align:center;min-height:1.5em;margin:0;max-width:34ch}
+#review{display:none;flex-direction:column;gap:12px}
+#review.show{display:flex}
+textarea,input{width:100%;font:17px/1.5 inherit;font-family:inherit;color:var(--ink);background:var(--well);border:1px solid #ffffff33;border-radius:14px;padding:14px}
+textarea{min-height:40vh;resize:vertical}
+.row{display:flex;gap:10px}
+.main{flex:1;min-height:52px;border-radius:14px;background:var(--acc);color:#150F55;font-weight:800}
+.quiet{min-height:52px;padding:0 18px;border-radius:14px;border:1px solid #ffffff55;background:transparent}
+#setup{display:none;flex-direction:column;gap:12px}
+#setup.show{display:flex}
+#setup p{margin:0;color:var(--gray);font-size:15px}
+label{font-weight:700;font-size:15px}
+a{color:var(--acc)}
+footer{display:flex;justify-content:space-between;font-size:14px;color:var(--gray)}
+footer button{background:none;color:var(--gray);text-decoration:underline;padding:8px 0}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1>Journal</h1><span id="date"></span></header>
+
+<section id="setup">
+  <p>One-time setup on this device. Keys stay only in this browser, never in the repo.</p>
+  <label for="elKey">ElevenLabs API key</label>
+  <input id="elKey" type="password" autocomplete="off" placeholder="sk_…">
+  <label for="ghKey">GitHub token (fine-grained, Contents: read &amp; write on <b>journal</b> only)</label>
+  <input id="ghKey" type="password" autocomplete="off" placeholder="github_pat_…">
+  <div class="row"><button class="main" id="saveKeys">Save</button></div>
+</section>
+
+<section class="stage" id="stage">
+  <button id="rec" aria-label="Start recording">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a1 1 0 1 0-2 0 5 5 0 0 1-10 0 1 1 0 1 0-2 0 7 7 0 0 0 6 6.92V20H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-2.08A7 7 0 0 0 19 11Z"/></svg>
+  </button>
+  <div id="clock"></div>
+  <p id="msg" role="status"></p>
+</section>
+
+<section id="review">
+  <textarea id="text" aria-label="Transcript"></textarea>
+  <div class="row"><button class="quiet" id="discard">Discard</button><button class="main" id="save">Save to journal</button></div>
+</section>
+
+<footer><span id="pending"></span><button id="keys">Keys</button></footer>
+
+<script>
+{
+const OWNER = "bogdangolod312", REPO = "Journal", MODEL = "scribe_v2";
+const $ = s => document.querySelector(s);
+const rec = $("#rec"), clock = $("#clock"), msg = $("#msg"), stage = $("#stage"), review = $("#review"), text = $("#text"), setup = $("#setup");
+const store = { get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const pad = n => String(n).padStart(2, "0");
+$("#date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+
+// keys
+function showSetup(on) { setup.classList.toggle("show", on); stage.style.display = on ? "none" : ""; if (on) { $("#elKey").value = store.get("elKey", ""); $("#ghKey").value = store.get("ghKey", ""); } }
+$("#saveKeys").onclick = () => { store.set("elKey", $("#elKey").value.trim()); store.set("ghKey", $("#ghKey").value.trim()); showSetup(false); msg.textContent = "Ready. Tap and talk."; };
+$("#keys").onclick = () => showSetup(!setup.classList.contains("show"));
+if (!store.get("elKey") || !store.get("ghKey")) showSetup(true); else msg.textContent = "Tap and talk.";
+
+// recording
+let mr = null, chunks = [], started = 0, tick = null, stream = null, entry = null;
+const fmt = ms => { const s = Math.floor(ms / 1000); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); };
+async function start() {
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { msg.textContent = "Microphone blocked. Allow it for this site in Settings → Safari."; return; }
+  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  chunks = []; mr.ondataavailable = e => e.data.size && chunks.push(e.data); mr.onstop = done;
+  mr.start(1000); started = Date.now();
+  rec.classList.add("on"); rec.setAttribute("aria-label", "Stop recording"); msg.textContent = "Listening… tap to finish.";
+  clock.textContent = "00:00"; tick = setInterval(() => clock.textContent = fmt(Date.now() - started), 500);
+}
+function stop() { if (mr && mr.state !== "inactive") mr.stop(); stream && stream.getTracks().forEach(t => t.stop()); clearInterval(tick); rec.classList.remove("on"); rec.setAttribute("aria-label", "Start recording"); }
+rec.onclick = () => (mr && mr.state === "recording") ? stop() : start();
+
+async function done() {
+  const blob = new Blob(chunks, { type: mr.mimeType || "audio/mp4" }), when = new Date(started), secs = Math.round((Date.now() - started) / 1000);
+  entry = { when: when.getTime(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, secs };
+  await transcribe(blob);
+}
+async function transcribe(blob) {
+  rec.disabled = true; msg.textContent = "Transcribing…";
+  try {
+    const fd = new FormData();
+    fd.append("model_id", MODEL); fd.append("no_verbatim", "true"); fd.append("tag_audio_events", "false");
+    fd.append("file", blob, "entry." + (blob.type.includes("webm") ? "webm" : "m4a"));
+    const r = await fetch("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": store.get("elKey", "") }, body: fd });
+    if (!r.ok) throw new Error("ElevenLabs " + r.status + ": " + (await r.text()).slice(0, 160));
+    const j = await r.json();
+    entry.lang = j.language_code || "";
+    text.value = (j.text || "").trim();
+    stage.style.display = "none"; review.classList.add("show"); msg.textContent = "";
+  } catch (e) {
+    msg.textContent = "Transcription failed (" + e.message + "). Tap the button to retry the same recording.";
+    rec.onclick = () => { rec.onclick = () => (mr && mr.state === "recording") ? stop() : start(); transcribe(blob); };
+  }
+  rec.disabled = false; clock.textContent = "";
+}
+
+// saving to GitHub
+const b64 = s => { const bytes = new TextEncoder().encode(s); let bin = ""; for (const b of bytes) bin += String.fromCharCode(b); return btoa(bin); };
+function fileFor(e, body) {
+  const d = new Date(e.when), date = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()), time = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  const path = "entries/" + d.getFullYear() + "/" + pad(d.getMonth() + 1) + "/" + date + "-" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + ".md";
+  const md = "---\ndate: " + date + "\ntime: \"" + time + "\"\ntimezone: " + e.tz + "\nduration_seconds: " + e.secs + "\nlanguage: " + (e.lang || "") + "\nsource: voice (ElevenLabs " + MODEL + ")\n---\n\n" + body.trim() + "\n";
+  return { path, md, date, time };
+}
+async function push(item) {
+  const r = await fetch("https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/" + item.path, {
+    method: "PUT", headers: { Authorization: "Bearer " + store.get("ghKey", ""), Accept: "application/vnd.github+json" },
+    body: JSON.stringify({ message: "Journal: " + item.date + " " + item.time, content: b64(item.md) }) });
+  if (!r.ok && r.status !== 422) throw new Error("GitHub " + r.status);   // 422: the file is already there
+}
+function showPending() { const n = store.get("pending", []).length; $("#pending").textContent = n ? n + " waiting to upload" : ""; }
+async function flush() { const list = store.get("pending", []), left = []; for (const it of list) { try { await push(it); } catch (e) { left.push(it); } } store.set("pending", left); showPending(); }
+$("#save").onclick = async () => {
+  const body = text.value.trim(); if (!body) return;
+  const item = fileFor(entry, body); $("#save").disabled = true;
+  try { await push(item); msg.textContent = "Saved to GitHub ✓"; }
+  catch (e) { const p = store.get("pending", []); p.push(item); store.set("pending", p); msg.textContent = "Saved on this phone; will upload next time (" + e.message + ")."; }
+  $("#save").disabled = false; review.classList.remove("show"); stage.style.display = ""; text.value = ""; showPending();
+};
+$("#discard").onclick = () => { review.classList.remove("show"); stage.style.display = ""; text.value = ""; msg.textContent = "Discarded. Tap and talk."; };
+showPending(); if (store.get("ghKey")) flush();
+}
+</script>
+</body>
+</html>
